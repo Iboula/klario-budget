@@ -44,8 +44,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: JavaScript de la page
-        run: node -e "const h=require('fs').readFileSync('app/index.html','utf8');for(const s of h.match(/<script>[\s\S]*?<\/script>/g)||[])new Function(s.slice(8,-9));console.log('page OK')"
+      - name: JavaScript de l'application
+        run: node --check app/js/app.js
+      - name: Fichiers référencés par la page présents
+        run: |
+          for f in $(grep -oE '(src|href)="[^"#:]+"' app/index.html | cut -d'"' -f2); do test -f "app/$f" || { echo "Manquant : $f"; exit 1; }; done
+          for f in $(grep -oE "ico\('[a-z-]+'\)" app/js/app.js | grep -oE "'[a-z-]+'" | tr -d "'"); do test -f "app/vendor/icons/$f.svg" || { echo "Icône manquante : $f"; exit 1; }; done
+          echo "références OK"
       - name: Service worker
         run: node --check app/sw.js
       - name: Manifeste
@@ -72,6 +77,7 @@ jobs:
           docker run --rm --network klario_default curlimages/curl -fsS http://budget-api:8080/api/health
           docker run --rm --network klario_default curlimages/curl -fsS -o /dev/null http://budget-web/ && echo "web OK"
           docker run --rm --network klario_default curlimages/curl -fsS http://budget-web/sw.js | grep -q VERSION && echo "sw OK"
+          docker run --rm --network klario_default curlimages/curl -fsS -o /dev/null http://budget-web/vendor/ionic/ionic.esm.js && echo "ionic OK"
       - name: nginx -t sur deploy/budget.conf (comme dans klario-nginx)
         run: |
           mkdir -p le/live/budget.klario.sn
