@@ -64,3 +64,27 @@ Coûts : l'API Claude est facturée à l'usage (modèle par défaut : claude-hai
 Sécurité : la clé Claude reste dans /etc/budget-api.env (chmod 600), jamais dans le téléphone.
 Données : /var/lib/budget-api (abonnements push, 30 dernières sauvegardes).
 Journal : sudo journalctl -u budget-api -f
+
+## Déploiement automatique (GitHub Actions)
+
+À chaque fusion dans `main`, si les vérifications passent, GitHub déploie l'application
+(et l'API si elle est installée), puis vérifie que https://budget.klario.sn répond.
+On peut aussi le lancer à la main : onglet **Actions → Déploiement → Run workflow**.
+
+Mise en place, une seule fois :
+
+1. Sur votre ordinateur, créez une clé réservée au déploiement :
+       ssh-keygen -t ed25519 -f klario-deploy -N "" -C github-klario-budget
+2. Sur le VPS (après setup-serveur.sh, et installer-api.sh pour l'API) :
+       sudo ./deploy/preparer-deploiement-auto.sh "$(cat klario-deploy.pub)"
+   Le script crée l'utilisateur `deployer` (seul droit sudo : redémarrer l'API)
+   et affiche l'empreinte du serveur.
+3. GitHub → Settings → Secrets and variables → Actions → New repository secret :
+   - `VPS_HOST` : IP du VPS
+   - `VPS_SSH_KEY` : tout le contenu du fichier `klario-deploy` (clé privée)
+   - `VPS_KNOWN_HOSTS` : la ligne d'empreinte affichée à l'étape 2 (recommandé)
+   - `VPS_PORT` : seulement si SSH n'écoute pas sur 22
+4. Supprimez ensuite `klario-deploy` de votre ordinateur, ou rangez-le en lieu sûr.
+
+Les clés de l'API (Claude, VAPID, clé de l'application) restent dans /etc/budget-api.env
+sur le VPS : le déploiement ne les touche jamais.

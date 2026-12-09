@@ -1,0 +1,91 @@
+name: Déploiement
+
+# Se lance quand les vérifications ont réussi sur main, ou à la main (onglet Actions).
+on:
+  workflow_run:
+    workflows: ["Vérifications"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploiement-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: budget.klario.sn
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://budget.klario.sn
+    env:
+      DOMAIN: budget.klario.sn
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Secrets présents
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          test -n "$HOST" || { echo "::error::Secret VPS_HOST manquant (voir README, Déploiement automatique)"; exit 1; }
+          test -n "$KEY"  || { echo "::error::Secret VPS_SSH_KEY manquant"; exit 1; }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Compilation de l'API
+        working-directory: server
+        run: dotnet publish -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o ../out-api
+
+      - name: Version du cache hors ligne
+        run: sed -i -E "s/const VERSION = '[^']+'/const VERSION = 'budget-${GITHUB_SHA::7}-${{ github.run_number }}'/" app/sw.js
+
+      - name: Clé SSH
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          HOST: ${{ secrets.VPS_HOST }}
+          PORT: ${{ secrets.VPS_PORT || '22' }}
+          KNOWN: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts; else ssh-keyscan -p "$PORT" "$HOST" > ~/.ssh/known_hosts; fi
+          cat > ~/.ssh/config <<CFG
+          Host vps
+            HostName $HOST
+            User ${{ secrets.VPS_USER || 'deployer' }}
+            Port $PORT
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+          CFG
+
+      - name: Application
+        run: |
+          rsync -az --delete --chmod=D755,F644 \
+            app/index.html app/manifest.json app/sw.js app/icon.svg app/icon-192.png app/icon-512.png \
+            vps:/var/www/$DOMAIN/
+
+      - name: API (si elle est installée sur le serveur)
+        run: |
+          if ssh vps 'test -d /opt/budget-api'; then
+            rsync -az --delete out-api/ vps:/opt/budget-api/
+            ssh vps 'sudo /usr/bin/systemctl restart budget-api'
+            echo "API mise à jour"
+          else
+            echo "::notice::API pas encore installée sur le VPS : seule l'application a été déployée"
+          fi
+
+      - name: Vérification en ligne
+        run: |
+          sleep 5
+          curl -fsS -o /dev/null https://$DOMAIN/ && echo "Application en ligne"
+          if ssh vps 'test -d /opt/budget-api'; then
+            for i in 1 2 3 4 5 6; do curl -fsS https://$DOMAIN/api/health && exit 0; sleep 5; done
+            echo "::error::L'API ne répond pas après le déploiement"; exit 1
+          fi
