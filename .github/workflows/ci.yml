@@ -1,0 +1,81 @@
+name: Vérifications
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api:
+    name: API ASP.NET Core
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      - name: Publication Linux (comme sur le VPS)
+        run: dotnet publish -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o ../out
+      - name: Démarrage, /api/health et clé exigée
+        run: |
+          mkdir -p /tmp/budget-data
+          App__Key=ci-cle-de-test-suffisamment-longue App__DataDir=/tmp/budget-data ../out/BudgetServer &
+          PID=$!
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:5080/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:5080/api/health || { echo "L'API n'a pas démarré"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5080/api/ping)
+          test "$code" = "401" || { echo "Sans clé : attendu 401, reçu $code"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-App-Key: ci-cle-de-test-suffisamment-longue' http://127.0.0.1:5080/api/ping)
+          test "$code" = "200" || { echo "Avec clé : attendu 200, reçu $code"; exit 1; }
+          kill $PID
+      - name: Génération des clés VAPID
+        run: ../out/BudgetServer vapid | grep -q '^Vapid__PublicKey='
+
+  app:
+    name: Application et scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: JavaScript de la page
+        run: node -e "const h=require('fs').readFileSync('app/index.html','utf8');for(const s of h.match(/<script>[\s\S]*?<\/script>/g)||[])new Function(s.slice(8,-9));console.log('page OK')"
+      - name: Service worker
+        run: node --check app/sw.js
+      - name: Manifeste
+        run: node -e "JSON.parse(require('fs').readFileSync('app/manifest.json','utf8'));console.log('manifeste OK')"
+      - name: Scripts shell
+        run: for f in deploy/*.sh; do bash -n "$f" && echo "$f OK"; done
+
+  docker:
+    name: Images Docker et conf nginx
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose valide
+        run: KLARIO_NETWORK=klario_default docker compose config -q
+      - name: Construction des images
+        run: |
+          docker network create klario_default
+          KLARIO_NETWORK=klario_default docker compose build
+      - name: Les deux conteneurs démarrent et répondent
+        run: |
+          printf 'App__Key=ci-cle-de-test-suffisamment-longue\n' > .env
+          KLARIO_NETWORK=klario_default docker compose up -d
+          for i in $(seq 1 30); do docker run --rm --network klario_default curlimages/curl -fsS http://budget-api:8080/api/health && break; sleep 2; done
+          docker run --rm --network klario_default curlimages/curl -fsS http://budget-api:8080/api/health
+          docker run --rm --network klario_default curlimages/curl -fsS -o /dev/null http://budget-web/ && echo "web OK"
+          docker run --rm --network klario_default curlimages/curl -fsS http://budget-web/sw.js | grep -q VERSION && echo "sw OK"
+      - name: nginx -t sur deploy/budget.conf (comme dans klario-nginx)
+        run: |
+          mkdir -p le/live/budget.klario.sn
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=budget.klario.sn \
+            -keyout le/live/budget.klario.sn/privkey.pem -out le/live/budget.klario.sn/fullchain.pem
+          docker run --rm --network klario_default -v "$PWD/le:/etc/letsencrypt:ro" \
+            -v "$PWD/deploy/budget.conf:/etc/nginx/conf.d/budget.conf:ro" nginx:1.27-alpine nginx -t

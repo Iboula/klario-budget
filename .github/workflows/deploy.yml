@@ -1,0 +1,74 @@
+name: Déploiement
+
+# Après des vérifications réussies sur main, ou à la main (onglet Actions → Run workflow).
+on:
+  workflow_run:
+    workflows: ["Vérifications"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploiement-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: budget.klario.sn
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://budget.klario.sn
+    env:
+      DIR: /opt/klario-budget
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Secrets présents
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          test -n "$HOST" || { echo "::error::Secret VPS_HOST manquant (README, Déploiement automatique)"; exit 1; }
+          test -n "$KEY"  || { echo "::error::Secret VPS_SSH_KEY manquant"; exit 1; }
+
+      - name: Version du cache hors ligne
+        run: sed -i -E "s/const VERSION = '[^']+'/const VERSION = 'budget-${GITHUB_SHA::7}-${{ github.run_number }}'/" app/sw.js
+
+      - name: Clé SSH
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          HOST: ${{ secrets.VPS_HOST }}
+          PORT: ${{ secrets.VPS_PORT || '22' }}
+          KNOWN: ${{ secrets.VPS_KNOWN_HOSTS }}
+          USER_: ${{ secrets.VPS_USER || 'klario' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts; else ssh-keyscan -p "$PORT" "$HOST" > ~/.ssh/known_hosts; fi
+          printf 'Host vps\n  HostName %s\n  User %s\n  Port %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  ServerAliveInterval 30\n' "$HOST" "$USER_" "$PORT" > ~/.ssh/config
+
+      - name: Envoi des fichiers
+        run: |
+          ssh vps "test -w $DIR" || { echo "::error::$DIR absent ou non accessible. Sur le VPS : sudo mkdir -p $DIR && sudo chown \$USER:\$USER $DIR"; exit 1; }
+          tar czf - app docker server docker-compose.yml .env.example deploy | ssh vps "tar xzf - -C $DIR && rm -rf $DIR/server/bin $DIR/server/obj"
+
+      - name: Construction et redémarrage
+        run: |
+          if ! ssh vps "test -f $DIR/.env"; then
+            echo "::warning::Première fois : connectez-vous au VPS et lancez  cd $DIR && ./deploy/installer-vps.sh"
+            exit 0
+          fi
+          ssh vps "cd $DIR && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null && docker compose ps"
+
+      - name: Vérification en ligne
+        run: |
+          ssh vps "test -f $DIR/.env" || exit 0
+          for i in $(seq 1 12); do
+            curl -fsS https://budget.klario.sn/api/health && curl -fsS -o /dev/null https://budget.klario.sn/ && { echo " Klario Budget en ligne"; exit 0; }
+            sleep 5
+          done
+          echo "::error::budget.klario.sn ne répond pas après le déploiement"; exit 1

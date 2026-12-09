@@ -1,64 +1,54 @@
 # Klario Budget
 
-Application mobile de budget personnel (PWA) et son API ASP.NET Core.
+[![Vérifications](https://github.com/Iboula/klario-budget/actions/workflows/ci.yml/badge.svg)](https://github.com/Iboula/klario-budget/actions/workflows/ci.yml)
+
+Application mobile de budget personnel (PWA) et son API ASP.NET Core, déployées sur https://budget.klario.sn
+à côté de la pile Klario du VPS (`/opt/klario`), derrière son nginx (`klario-nginx-1`).
 
 ```
-app/      l'application (HTML/JS, service worker, manifeste, icônes)
-server/   l'API : relais du chat Claude, notifications Web Push, sauvegardes
-deploy/   configuration Nginx et scripts de déploiement pour budget.klario.sn
+app/                 l'application (HTML/JS, service worker, manifeste, icônes)
+server/              l'API : relais du chat Claude, notifications Web Push, sauvegardes
+docker/              image du site statique
+docker-compose.yml   budget-web + budget-api, branchés sur le réseau Docker de Klario
+deploy/budget.conf   site nginx à placer dans /opt/klario/nginx-app/conf.d/
+deploy/installer-vps.sh   installation sur le VPS (relançable)
 ```
 
-## Déploiement sur https://budget.klario.sn
+## Installation (une seule fois)
 
-Application statique (PWA) : aucun serveur applicatif, juste Nginx en HTTPS.
+1. **DNS chez OVH** : enregistrement `A budget → IP du VPS`. Vérifiez : `nslookup budget.klario.sn`.
+2. **Dossier sur le VPS** (connecté en `klario`) :
+   ```bash
+   sudo mkdir -p /opt/klario-budget && sudo chown klario:klario /opt/klario-budget
+   ```
+3. **Secrets GitHub** (Settings → Secrets and variables → Actions) :
+   - `VPS_HOST` : IP du VPS
+   - `VPS_SSH_KEY` : clé SSH **privée** acceptée par l'utilisateur `klario`, sans phrase de passe
+   - `VPS_KNOWN_HOSTS` (recommandé) : résultat de `ssh-keyscan -t ed25519 IP_DU_VPS`
+   - `VPS_USER` (facultatif, `klario` par défaut), `VPS_PORT` (si autre que 22)
+4. **Premier envoi** : Actions → Déploiement → *Run workflow*. Les fichiers arrivent dans `/opt/klario-budget`.
+5. **Sur le VPS** :
+   ```bash
+   cd /opt/klario-budget && ./deploy/installer-vps.sh
+   ```
+   Le script : détecte le réseau de Klario, crée `.env` (clé de l'application, clés de notification),
+   construit et démarre les conteneurs, crée le certificat **avant** d'ajouter la conf nginx,
+   teste nginx et **retire la conf si le test échoue** (les autres sites ne sont jamais coupés),
+   puis affiche la clé à coller dans l'appli.
+6. **Chat** : `nano /opt/klario-budget/.env` → `Anthropic__ApiKey=...` → `docker compose up -d`.
+7. **iPhone** : Safari → https://budget.klario.sn → Partager → *Sur l'écran d'accueil*.
+   Puis roue dentée → Serveur (collez la clé), Sécurité (code + Face ID), Notifications (activer + tester).
 
-## 1. DNS (une fois)
-Chez le gestionnaire de klario.sn, ajoutez :
-    Type A    Nom : budget    Valeur : IP de votre VPS Contabo
-Attendez que `ping budget.klario.sn` réponde avec l'IP du VPS.
+## Déploiement automatique
 
-## 2. Serveur (une fois)
-Copiez le dossier `deploy/` sur le VPS puis :
-    sudo ./deploy/setup-serveur.sh votre@courriel
-Installe Nginx, le site, et le certificat HTTPS Let's Encrypt (renouvelé automatiquement).
-
-## 3. Déployer (à chaque mise à jour)
-Depuis votre ordinateur, à la racine du dépôt :
-    ./deploy/deployer.sh utilisateur@IP_DU_VPS
-Le script change la version du cache hors ligne puis envoie les fichiers.
-
-## 4. Sur l'iPhone
-Safari → https://budget.klario.sn → Partager → « Sur l'écran d'accueil ».
-Ouvrez l'appli depuis l'icône, puis onglet Budget :
-- Sécurité → « Activer le verrou » (code 4 à 6 chiffres) → « Activer Face ID ».
-- Notifications → « Activer les notifications ».
+À chaque fusion dans `main`, si les vérifications passent : envoi des fichiers, `docker compose up -d --build`,
+puis contrôle de https://budget.klario.sn et `/api/health`. Le `.env` du serveur n'est jamais touché.
 
 ## Bon à savoir
-- Les données restent sur le téléphone (pas dans votre compte Claude). Faites des sauvegardes
-  avec « Copier mes données ».
-- Le verrou protège l'accès à l'appli sur ce téléphone ; il ne chiffre pas les données.
-  Code oublié et Face ID impossible → « Effacer et recommencer » (efface les données de l'appareil).
-- Face ID est lié au domaine : s'il change, réactivez-le dans Sécurité.
-- iPhone : les alertes s'affichent à l'ouverture. Les rappels appli fermée demandent le serveur
-  Web Push (ASP.NET Core) — prochaine étape.
 
-## API (chat, notifications iPhone, sauvegardes sur le serveur) — dossier server/
-
-ASP.NET Core 8, un seul service, écoute en local sur 127.0.0.1:5080 ; Nginx publie /api.
-Je n'ai pas pu le compiler de mon côté : lancez d'abord `cd server && dotnet build` et signalez-moi toute erreur.
-
-1. Sur votre ordinateur (SDK .NET 8) :  ./server/deploy/installer-api.sh utilisateur@IP_DU_VPS
-   - compile, envoie, crée le service systemd `budget-api` et /etc/budget-api.env
-   - génère la clé de l'application et les clés VAPID, et AFFICHE la clé de l'application
-2. Sur le VPS : sudo nano /etc/budget-api.env  → collez votre clé Claude (Anthropic__ApiKey)
-   puis : sudo systemctl restart budget-api
-3. Rechargez Nginx avec la nouvelle conf (bloc location /api/) :
-   sudo cp deploy/budget.klario.sn.conf /etc/nginx/sites-available/budget.klario.sn && sudo nginx -t && sudo systemctl reload nginx
-   (Si certbot a déjà modifié le fichier, ajoutez seulement le bloc « location /api/ » dans le server 443.)
-4. Dans l'appli : roue dentée → Serveur → collez la clé → OK.
-   Puis Notifications → Activer → « Envoyer une notification de test ».
-
-Coûts : l'API Claude est facturée à l'usage (modèle par défaut : claude-haiku-5-5, le plus économique).
-Sécurité : la clé Claude reste dans /etc/budget-api.env (chmod 600), jamais dans le téléphone.
-Données : /var/lib/budget-api (abonnements push, 30 dernières sauvegardes).
-Journal : sudo journalctl -u budget-api -f
+- nginx résout `budget-web` et `budget-api` à chaque requête : si Klario Budget est arrêté,
+  seul budget.klario.sn est en erreur.
+- Données de l'API (abonnements, 30 dernières sauvegardes) : volume Docker `klario-budget_budget-data`.
+- Journaux : `cd /opt/klario-budget && docker compose logs -f budget-api`.
+- Les données de l'appli restent sur le téléphone ; sauvegardes automatiques dans Paramètres.
+- L'API Claude est facturée à l'usage (modèle par défaut : `claude-haiku-5-5`).
