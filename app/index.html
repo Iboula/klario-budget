@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#00463c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mon budget</title>
+<meta name="claude:search" content="Application mobile de gestion de budget personnel en dollars canadiens. On y note ses dépenses par poste, on suit ce qui reste du mois, les prochains prélèvements et un objectif d'épargne. Interface de téléphone avec barre d'onglets en bas, bouton d'ajout rapide et grands chiffres sur fond vert foncé.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* VOICE calm, encouraging money tool — clear numbers, no guilt
+   IDEA a pocket bank-book: one big "il vous reste" figure, then the month's ledger
+   PICTURE the green header card with the remaining figure and a fill bar
+   COLOUR deep green #00463c, lime-white #e6f5c8, coral #ff6f59 for trouble; white below
+   TYPE Inter Tight 700 for figures, Inter for text; LAYOUT single column, bottom tab bar */
+:root{color-scheme:light dark;--bg:light-dark(#f6f8f5,#0d1513);--card:light-dark(#fff,#16211e);--ink:light-dark(#0f1f1b,#e8f1ec);--mut:light-dark(#5b6b66,#93a8a0);--line:light-dark(#e2e8e4,#24332e);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--ok:light-dark(#1d7a4f,#7fd6a8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.num,h1,h2{font-family:"Inter Tight",Inter,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>try{if(localStorage.getItem('bud.lock'))document.documentElement.classList.add('locked')}catch(e){}</script>
+</head>
+<body>
+<style>
+.lock{position:fixed;inset:0;z-index:50;background:var(--g);color:#fff;display:none;align-items:center;justify-content:center;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));overflow:auto}
+html.locked .lock{display:flex}
+html.locked .top,html.locked main,html.locked .tabs,html.locked .sheet{visibility:hidden}
+.lkIn{width:100%;max-width:330px;text-align:center}
+.lkIn h3{font:700 26px "Inter Tight",sans-serif;margin:10px 0 2px}
+.lkIn p{margin:0;color:#cfe3d9}
+.dots{display:flex;gap:14px;justify-content:center;margin:20px 0 4px;min-height:18px}
+.dots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--lime);transition:background-color .15s}
+.dots i.f{background:var(--lime)}
+.dots.shake{animation:shake .35s}
+@keyframes shake{20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
+.lkErr{color:#ffb4a6!important;min-height:22px;font-size:14px;margin-top:6px!important}
+.pad{display:grid;grid-template-columns:repeat(3,72px);gap:14px 22px;justify-content:center;margin-top:14px}
+.pad button{width:72px;height:72px;border-radius:50%;border:0;background:rgba(255,255,255,.12);color:#fff;font:600 26px "Inter Tight",sans-serif;display:grid;place-items:center}
+.pad button:active{background:rgba(255,255,255,.3)}
+.pad .ghost{background:none}
+.pad svg{width:30px;height:30px}
+.lkOk{margin-top:18px;width:100%;border:0;border-radius:14px;min-height:50px;background:var(--lime);color:var(--g);font-weight:700;font-size:16px}
+.lkLink{background:none;border:0;color:var(--lime);margin-top:8px;min-height:44px;font-size:15px}
+</style>
+<div class="lock" id="lock" role="dialog" aria-modal="true" aria-labelledby="lkT">
+  <div class="lkIn">
+    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#e6f5c8" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+    <h3 id="lkT">Mon budget</h3>
+    <p id="lkS">Entrez votre code</p>
+    <div class="dots" id="lkD" aria-live="polite"></div>
+    <p class="lkErr" id="lkE" role="alert"></p>
+    <div class="pad" id="lkP">
+      <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+      <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+      <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+      <button class="ghost" id="lkFace" aria-label="Déverrouiller avec Face ID"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 9v1.5M15 9v1.5M12 9v4h-1M9.5 16a4 4 0 0 0 5 0"/></svg></button>
+      <button data-k="0">0</button>
+      <button class="ghost" data-k="del" aria-label="Effacer un chiffre">⌫</button>
+    </div>
+    <button class="lkOk" id="lkOk">Valider</button>
+    <button class="lkLink" id="lkCancel">Annuler</button>
+    <button class="lkLink" id="lkForgot">Code oublié ?</button>
+  </div>
+</div>
+<style>
+.top{background:var(--g);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 26px;border-radius:0 0 26px 26px}
+.mnav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mnav b{font-weight:600;text-transform:capitalize}
+.ib{width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.12);color:#fff;font-size:20px}
+.lbl{color:var(--lime);font-size:14px;margin:18px 0 0}
+.big{font-size:clamp(40px,12vw,54px);line-height:1.05;margin:2px 0 6px;font-weight:700;white-space:nowrap}
+.big.neg{color:var(--coral)}
+.big{transition:color .3s}
+.top{animation:fadeIn .5s}
+.bar{height:10px;border-radius:6px;background:rgba(255,255,255,.18);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--lime);border-radius:6px;transition:width .4s}
+.bar i.hot{background:var(--coral)}
+.sub{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:#cfe3d9;margin-top:8px;flex-wrap:wrap}
+.sync{font-size:12px;color:#9fc3b5;margin-top:10px}
+</style>
+<header class="top"><div class="wrap">
+  <div class="mnav"><button class="ib" id="prev" aria-label="Mois précédent">‹</button><b id="mlabel"></b><span style="display:flex;gap:8px"><button class="ib" id="next" aria-label="Mois suivant">›</button><button class="ib" id="gear" aria-label="Paramètres"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></span></div>
+  <p class="lbl">Il vous reste ce mois-ci</p>
+  <p class="big num" id="left">…</p>
+  <div class="bar"><i id="fill" style="width:0"></i></div>
+  <div class="sub"><span id="spent"></span><span id="income"></span></div>
+  <div class="sync" id="sync">Chargement…</div>
+</div></header>
+
+<style>
+main{padding:18px 16px}
+.view{display:none}.view.on{display:block}
+h2{font-size:20px;margin:22px 0 10px;line-height:1.2}
+h2:first-child{margin-top:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:4px 16px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .t{flex:1}
+.row .t small{display:block;color:var(--mut);font-size:13px}
+.amt{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.day{width:46px;height:46px;border-radius:12px;background:var(--lime);color:var(--g);display:grid;place-items:center;font-weight:700;line-height:1;text-align:center;font-size:17px;flex:none}
+.day small{display:block;font-size:10px;font-weight:600}
+.alert{background:light-dark(#fff1ee,#3a1d18);border:1px solid var(--coral);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:15px}
+.alert.warn{background:light-dark(#fff8e1,#33290f);border-color:#e0a400}
+.alert.info{background:light-dark(#eef7e6,#16261c);border-color:var(--ok)}
+.empty{color:var(--mut);padding:18px 0;text-align:center}
+.mini{height:6px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:6px}
+.mini i{display:block;height:100%;background:var(--ok)}
+.mini i.hot{background:var(--coral)}
+.del{border:0;background:none;color:var(--mut);width:44px;height:44px;border-radius:10px;font-size:18px}
+.fq{display:block;margin-top:6px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:3px 10px;font-size:12px;color:var(--mut);min-height:28px}
+.pin{width:96px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);text-align:right;font-size:16px}
+.btn{border:0;border-radius:14px;padding:13px 18px;background:var(--g);color:#fff;font-weight:600;min-height:48px}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+.tips{margin:0;padding-left:20px}.tips li{margin:6px 0}
+.goal{display:flex;justify-content:space-between;font-size:14px;color:var(--mut);margin-top:6px}
+.note{font-size:13px;color:var(--mut);margin-top:10px}
+@keyframes up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,111,89,.5)}50%{box-shadow:0 0 0 8px rgba(255,111,89,0)}}
+.view.on{animation:up .35s cubic-bezier(.2,.8,.2,1)}
+.view.on .row,.view.on .alert{animation:up .4s cubic-bezier(.2,.8,.2,1) both}
+.view.on .row:nth-child(2){animation-delay:.04s}.view.on .row:nth-child(3){animation-delay:.08s}.view.on .row:nth-child(4){animation-delay:.12s}.view.on .row:nth-child(5){animation-delay:.16s}.view.on .row:nth-child(n+6){animation-delay:.2s}
+.alert{animation:up .4s both}.alert.hot{animation:up .4s both,pulse 2.4s 1s 2}
+.mini i{transition:width .7s cubic-bezier(.2,.8,.2,1)}
+.btn,.chip,.ib,.del{transition:transform .12s,background-color .2s}
+.btn:active,.chip:active,.ib:active{transform:scale(.96)}
+.row.gone{transition:opacity .25s,transform .25s;opacity:0;transform:translateX(40px)}
+</style>
+<main class="wrap">
+  <section class="view on" id="v-home">
+    <div id="alerts"></div>
+    <h2>Prochains prélèvements</h2>
+    <div class="card" id="upcoming"></div>
+    <h2>Postes à surveiller</h2>
+    <div class="card" id="watch"></div>
+  </section>
+
+  <section class="view" id="v-list">
+    <h2>Dépenses du mois</h2>
+    <div class="card" id="list"></div>
+  </section>
+
+  <section class="view" id="v-budget">
+    <h2>Budget mensuel</h2>
+    <p class="note" style="margin-top:-4px">Touchez un montant pour le modifier.</p>
+    <div class="card" id="postes"></div>
+    <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
+      <input id="newName" class="pin" style="flex:1;text-align:left;min-width:150px" placeholder="Nouveau poste">
+      <button class="btn" id="addPoste">Ajouter</button>
+    </div>
+    <div class="row" style="border:0"><div class="t">Réduction des postes variables<small>épicerie, essence, abonnements, imprévus</small></div><input class="pin num" id="cut" inputmode="decimal" aria-label="Réduction en pour cent" style="width:72px"><span>%</span></div>
+    <div class="row" style="border:0"><div class="t">Taux de change<small>FCFA pour 1 $</small></div><input class="pin num" id="rate" inputmode="decimal" aria-label="Taux FCFA pour 1 dollar"></div>
+
+  </section>
+
+  <section class="view" id="v-settings">
+    <h2>Paramètres</h2>
+    <div id="srvBox" style="display:none">
+      <h2>Serveur</h2>
+      <div class="card" style="padding:14px 16px">
+        <p class="note" style="margin:0 0 10px">La clé affichée à l'installation de l'API. Elle active le chat, les notifications iPhone et les sauvegardes sur le serveur.</p>
+        <div style="display:flex;gap:8px"><input id="srvKey" type="password" class="pin" style="flex:1;width:auto;text-align:left" placeholder="Clé de l'application" autocomplete="off"><button class="btn" id="srvSave">OK</button></div>
+        <p class="note" id="srvMsg"></p>
+      </div>
+    </div>
+    <h2>Sauvegardes automatiques</h2>
+    <div class="card" style="padding:14px 16px">
+      <label class="row" style="border:0;padding-top:0"><span class="t">Fréquence<small>Une copie est faite automatiquement sur ce téléphone</small></span>
+        <select id="bkFreq" class="pin" style="width:auto;min-width:150px;text-align:left;font-size:15px"><option value="0">Désactivée</option><option value="1">Chaque jour</option><option value="7">Chaque semaine</option><option value="30">Chaque mois</option></select></label>
+      <label class="row" style="border:0"><span class="t">Garder<small>Les plus anciennes sont effacées</small></span>
+        <select id="bkKeep" class="pin" style="width:auto;min-width:150px;text-align:left;font-size:15px"><option value="5">5 copies</option><option value="10">10 copies</option><option value="30">30 copies</option></select></label>
+      <p class="note" id="bkInfo" style="margin:4px 0 12px"></p>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <button class="btn" id="bkNow">Sauvegarder maintenant</button>
+        <button class="btn ghost" id="bkExport">Exporter un fichier (iCloud, Drive…)</button>
+        <label class="btn ghost" style="text-align:center;display:block;line-height:22px">Restaurer depuis un fichier<input type="file" id="bkFile" accept="application/json,.json" hidden></label>
+      </div>
+      <button class="btn ghost" id="bkSrv" style="display:none;margin-top:10px;width:100%">Restaurer la dernière copie du serveur</button>
+      <p class="note" id="bkMsg"></p>
+    </div>
+    <h2>Copies sur ce téléphone</h2>
+    <div class="card" id="bkList"></div>
+    <h2>Sécurité</h2>
+    <div class="card" style="padding:14px 16px">
+      <p class="note" id="secMsg" style="margin:0 0 12px">Protégez l'application par un code PIN, puis ajoutez Face ID.</p>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <button class="btn" id="lockSet">Activer le verrou</button>
+        <button class="btn ghost" id="faceSet" style="display:none">Activer Face ID</button>
+        <button class="btn ghost" id="lockOff" style="display:none">Désactiver le verrou</button>
+      </div>
+    </div>
+    <div id="notifBox" style="display:none">
+      <h2>Notifications</h2>
+      <button class="btn" id="notif" style="width:100%">Activer les notifications</button>
+      <button class="btn ghost" id="notifTest" style="width:100%;margin-top:10px;display:none">Envoyer une notification de test</button>
+      <p class="note" id="notifMsg">Rappels 2 jours avant chaque prélèvement et alertes de dépassement, même application fermée (Android).</p>
+    </div>
+    <h2>Mes données</h2>
+    <button class="btn ghost" id="copy">Copier mes données (sauvegarde)</button>
+    <p class="note" id="copyMsg"></p>
+  </section>
+
+  <section class="view" id="v-chat">
+    <div id="chatLog" class="chatLog" aria-live="polite"></div>
+    <div class="sugg" id="sugg">
+      <button class="chip">Combien me reste-t-il ce mois-ci ?</button>
+      <button class="chip">Où est-ce que je peux économiser ?</button>
+      <button class="chip">Est-ce que je peux me permettre 100 $ de plus ?</button>
+      <button class="chip">Comment répartir mes deux paies ?</button>
+    </div>
+    <p class="note" id="chatOff" style="display:none">Le chat a besoin d'un accès à Claude. Il marche dans la version Claude de l'application. Sur votre serveur, entrez la clé de l'application dans Paramètres (roue dentée), section Serveur.</p>
+  </section>
+
+  <section class="view" id="v-save">
+    <h2>Mon coussin</h2>
+    <div class="card" style="padding:16px">
+      <div class="num" style="font-size:36px;font-weight:700" id="saved"></div>
+      <div class="mini" style="height:10px"><i id="sfill"></i></div>
+      <div class="goal"><span id="stage"></span><span id="sgoal"></span></div>
+      <button class="btn" style="margin-top:14px;width:100%" id="addSave">Mettre de l'argent de côté</button>
+    </div>
+    <h2>Le plan</h2>
+    <div class="card" style="padding:14px 16px">
+      <ol class="tips">
+        <li><b>500 $</b> d'abord : assez pour ne plus avoir de paiement refusé.</li>
+        <li>Puis <b>1 358 $</b> : un mois de loyer d'avance.</li>
+        <li>Épargnez le jour de la paie, avant de dépenser.</li>
+        <li>Quand un prêt se termine, versez le même montant ici.</li>
+        <li>Négociez Bell : c'est la facture la plus élastique.</li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<style>
+.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 64px 1fr 1fr 1fr;align-items:center;padding:6px 8px calc(6px + env(safe-area-inset-bottom));z-index:5}
+.tabs button{border:0;background:none;min-height:52px;font-size:11px;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:12px}
+.tabs button svg{width:24px;height:24px}
+.tabs button.on{color:var(--g);font-weight:600}
+.tabs button{transition:color .2s}
+.tabs button.on svg{animation:pop .35s}
+.fab{transition:transform .15s}
+.fab:active{transform:scale(.9) rotate(90deg)}
+:root[data-theme=dark] .tabs button.on{color:var(--lime)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .tabs button.on{color:var(--lime)}}
+.fab{width:60px;height:60px;border-radius:50%!important;background:var(--coral)!important;color:#fff!important;font-size:32px!important;margin:-26px auto 0;box-shadow:0 6px 18px rgba(0,0,0,.25);justify-self:center}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:9}
+.sheet.on{display:flex;animation:fadeIn .2s}
+.sheet.on .pan{animation:sheetIn .32s cubic-bezier(.2,.8,.2,1)}
+.chip.on{animation:pop .25s}
+.pan{background:var(--card);width:100%;max-width:560px;margin:0 auto;border-radius:24px 24px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+.pan h3{margin:0 0 10px;font:700 20px "Inter Tight",sans-serif}
+.amtIn{width:100%;font:700 40px "Inter Tight",sans-serif;border:0;border-bottom:2px solid var(--line);background:none;padding:6px 0;margin-bottom:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:20px;padding:9px 14px;font-size:14px;min-height:40px}
+.chip.on{background:var(--g);color:#fff;border-color:var(--g)}
+.f{display:flex;gap:10px;margin-bottom:14px}
+.f input{flex:1;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:16px}
+.chatLog{display:flex;flex-direction:column;gap:10px;padding-bottom:80px}
+.msg{max-width:86%;padding:10px 14px;border-radius:18px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;animation:up .25s}
+.msg.u{align-self:flex-end;background:var(--g);color:#fff;border-bottom-right-radius:6px}
+.msg.a{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:6px}
+.msg.a.wait{color:var(--mut)}
+.msg.sys{align-self:center;font-size:13px;color:var(--mut);background:none;padding:2px}
+.sugg{display:flex;flex-wrap:wrap;gap:8px}
+.chatBar{position:fixed;left:0;right:0;bottom:calc(66px + env(safe-area-inset-bottom));display:flex;gap:8px;padding:8px 12px;background:var(--bg);border-top:1px solid var(--line);z-index:4;max-width:560px;margin:0 auto}
+.chatBar input{flex:1;padding:12px 14px;border:1px solid var(--line);border-radius:22px;background:var(--card);font-size:16px}
+.chatBar .btn{width:48px;padding:0;border-radius:50%;font-size:20px}
+.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#0f1f1b;color:#fff;padding:10px 14px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:10;font-size:14px}
+.toast.on{display:flex;animation:up .25s}.toast button{background:none;border:0;color:var(--lime);font-weight:600;min-height:36px}
+</style>
+<nav class="tabs" aria-label="Navigation">
+  <button class="on" data-v="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Accueil</button>
+  <button data-v="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Dépenses</button>
+  <button class="fab" id="fab" aria-label="Ajouter une dépense">+</button>
+  <button data-v="budget"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Budget</button>
+  <button data-v="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Conseil</button>
+  <button data-v="save"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3c4 3 7 6 7 10a7 7 0 0 1-14 0c0-4 3-7 7-10z"/></svg>Épargne</button>
+</nav>
+
+<form class="chatBar" id="chatBar" style="display:none"><input id="chatIn" placeholder="Posez une question sur votre budget" aria-label="Message" autocomplete="off"><button class="btn" id="chatSend" aria-label="Envoyer">↑</button></form>
+<div class="sheet" id="sheet"><div class="pan" role="dialog" aria-modal="true" aria-labelledby="sh">
+  <h3 id="sh">Nouvelle dépense</h3>
+  <input class="amtIn" id="fAmt" inputmode="decimal" placeholder="0,00 $" aria-label="Montant">
+  <label class="note" style="display:flex;align-items:center;gap:10px;margin:-6px 0 12px;min-height:44px"><input type="checkbox" id="fX" style="width:22px;height:22px"> Montant en FCFA <span id="fConv"></span></label>
+  <div class="chips" id="fChips"></div>
+  <div class="f"><input type="date" id="fDate" aria-label="Date"></div>
+  <div class="f"><input id="fNote" placeholder="Note (facultatif)" aria-label="Note"></div>
+  <p class="note" id="fErr" style="color:var(--coral)"></p>
+  <div class="f"><button class="btn ghost" id="fCancel" style="flex:1">Annuler</button><button class="btn" id="fOk" style="flex:2">Enregistrer</button></div>
+</div></div>
+<div class="toast" id="toast"><span id="tmsg"></span><button id="tundo">Annuler</button></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD'});
+const money=n=>fmt.format(n||0);
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const SAVE='Épargne (coussin)';
+const DEFAULT={ver:4,cut:0.15,rate:408,income:4592,goals:[500,1358],postes:[
+ {n:'Loyer',a:1358,d:1},{n:'Consolidated Credit',a:487,d:6},{n:'Consumer Loans (CIBC)',a:434.4,d:null,bw:1},
+ {n:'Fairstone',a:277.46,d:null,bw:1},{n:'Affirm',a:85.29,d:20},{n:'Bell',a:120,d:20},{n:'Intact',a:88.84,d:20},
+ {n:'GMF',a:235.4,d:null,bw:1},{n:'SAAQ',a:8.9,d:9},{n:'Frais BMO',a:17.95,d:30},{n:'Épicerie',a:800,v:1},{n:'Essence',a:160,v:1},
+ {n:'Abonnements',a:75,v:1},{n:'Imprévus / sorties',a:100,v:1},{n:'Envois à la famille',a:445,f:'180 000 FCFA'},{n:'Dette banque Sénégal',a:300,f:'120 000 FCFA'},{n:SAVE,a:150}]};
+/* bring budgets saved before v2 up to date, keeping the person's own edits */
+const BW=['Consumer Loans (CIBC)','Fairstone','GMF'],VAR=['Épicerie','Essence','Abonnements','Imprévus / sorties'];
+function migrate(s){if(s.ver>=4)return false;const f=n=>s.postes.find(p=>p.n===n);
+ if(!s.ver||s.ver<2){
+  const b=f('Bell');if(b&&b.a===250)b.a=120;
+  const e=f("Envois d'argent")||f('Envois à la famille');if(e){e.n='Envois à la famille';if(!e.a)e.a=445;e.f='180 000 FCFA'}
+  if(!f('Dette banque Sénégal'))s.postes.splice(Math.max(0,s.postes.findIndex(p=>p.n===SAVE)),0,{n:'Dette banque Sénégal',a:300,f:'120 000 FCFA'});
+  s.rate=s.rate||408}
+ if(!s.ver||s.ver<3){s.postes.forEach(p=>{if(VAR.includes(p.n))p.v=1});s.cut=0.15}
+ s.postes.forEach(p=>{if(BW.includes(p.n)){p.bw=1;if(p.f==='aux 2 sem.')delete p.f}});
+ s.ver=4;return true}
+let S=null,E=[],mode='local',col=null,view=new Date();view.setDate(1);
+let sel=null,kind='exp',lastDel=null,tt;
+
+/* ---------- storage: private db, else this browser ---------- */
+function loadLocal(){try{S=JSON.parse(localStorage.getItem('bud.s'))||structuredClone(DEFAULT);E=JSON.parse(localStorage.getItem('bud.e'))||[]}catch{S=structuredClone(DEFAULT);E=[]}if(migrate(S))saveLocal()}
+function saveLocal(){try{localStorage.setItem('bud.s',JSON.stringify(S));localStorage.setItem('bud.e',JSON.stringify(E))}catch{}}
+async function putEntry(e){if(mode==='db'){await col.doc(e.id).set(e)}else{E.push(e);saveLocal();render()}}
+async function delEntry(e){if(mode==='db'){await col.doc(e.id).delete()}else{E=E.filter(x=>x.id!==e.id);saveLocal();render()}}
+async function putSettings(){if(mode==='db'){await col.doc('settings').set({...S,kind:'settings'})}else{saveLocal();render()}}
+async function init(){
+  loadLocal();render();$('sync').textContent='Sur cet appareil';
+  if(!window.claude||!claude.use)return;
+  try{
+    const db=await Promise.race([claude.use('db'),new Promise(r=>setTimeout(()=>r(null),10000))]);
+    const user=db&&await claude.use('user');
+    if(!db||!user)return;
+    const uid=await user.id();
+    col=db.collection('data/users/'+uid);
+    let first=true;
+    col.onSnapshot(snap=>{
+      let s=null;const list=[];
+      snap.docs.forEach(d=>{const v=d.data();if(v.kind==='settings')s=v;else if(v.id)list.push(v)});
+      if(!s&&snap.metadata&&snap.metadata.fromCache)return;
+      mode='db';
+      if(!s){s=structuredClone(DEFAULT);if(first){col.doc('settings').set({...s,kind:'settings'})}}
+      first=false;S={ver:s.ver,cut:s.cut??0,rate:s.rate,income:s.income,goals:s.goals,postes:structuredClone(s.postes)};E=list;
+      if(migrate(S))col.doc('settings').set({...S,kind:'settings'});
+      $('sync').textContent='Enregistré dans votre compte Claude';render();
+    },()=>{$('sync').textContent='Sur cet appareil (compte injoignable)'});
+  }catch{}
+}
+
+/* ---------- count-up animation for the big figures ---------- */
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function countTo(el,to){const from=+el.dataset.v||0;el.dataset.v=to;
+  if(still||Math.abs(to-from)<0.01){el.textContent=money(to);return}
+  const t0=performance.now(),d=700;cancelAnimationFrame(el._raf);
+  const step=t=>{const k=Math.min(1,(t-t0)/d),e=1-Math.pow(1-k,3);el.textContent=money(from+(to-from)*e);if(k<1)el._raf=requestAnimationFrame(step)};
+  el._raf=requestAnimationFrame(step)}
+/* ---------- system notifications (self-hosted PWA only) ---------- */
+const canNotify=()=>{try{return 'Notification' in window&&'serviceWorker' in navigator&&!/claude/.test(location.hostname)}catch{return false}};
+const plain=h=>h.replace(/<[^>]+>/g,'');
+async function notify(A,sched){
+  if(!canNotify())return;
+  try{
+    const c=await caches.open('budget-data');
+    await c.put('schedule.json',new Response(JSON.stringify({sched,fmt:'fr-CA'})));
+    pushSchedule(sched);
+    if(Notification.permission!=='granted')return;
+    const reg=await navigator.serviceWorker.ready,day=today();
+    for(const [k,t] of A.filter(a=>a[0]==='hot')){
+      const key='bud.n.'+day+'.'+plain(t).slice(0,40);
+      if(localStorage.getItem(key))continue;
+      localStorage.setItem(key,'1');
+      reg.showNotification('Mon budget',{body:plain(t),icon:'icon-192.png',badge:'icon-192.png',tag:key});
+    }
+  }catch{}
+}
+/* ---------- maths ---------- */
+const mkey=()=>`${view.getFullYear()}-${pad(view.getMonth()+1)}`;
+const eff=p=>p.v?Math.round(p.a*(1-(S.cut||0))*100)/100:p.a;
+const inMonth=()=>E.filter(e=>e.date&&e.date.startsWith(mkey()));
+function byPoste(){const m={};inMonth().forEach(e=>{m[e.p]=(m[e.p]||0)+e.a});return m}
+
+let bkStarted=false;
+function render(){
+  if(!S)return;
+  if(!bkStarted){bkStarted=true;setTimeout(()=>autoBackup(),1500)}
+  $('mlabel').textContent=view.toLocaleDateString('fr-CA',{month:'long',year:'numeric'});
+  const month=inMonth(),spent=month.reduce((t,e)=>t+e.a,0),left=S.income-spent;
+  countTo($('left'),left);$('left').classList.toggle('neg',left<0);
+  const pct=Math.min(100,S.income?spent/S.income*100:0);
+  $('fill').style.width=pct+'%';$('fill').classList.toggle('hot',pct>90);
+  $('spent').textContent='Dépensé '+money(spent);$('income').textContent='Revenus prévus '+money(S.income);
+  const bp=byPoste();
+
+  /* upcoming debits */
+  const now=new Date(),isCur=now.getFullYear()===view.getFullYear()&&now.getMonth()===view.getMonth(),dnow=isCur?now.getDate():0;
+  const up=S.postes.filter(p=>p.d&&p.d>=dnow&&!(bp[p.n]>=eff(p))).sort((a,b)=>a.d-b.d);
+  $('upcoming').innerHTML=up.length?up.map(p=>`<div class="row"><div class="day">${p.d}<small>${esc(view.toLocaleDateString('fr-CA',{month:'short'}))}</small></div><div class="t">${esc(p.n)}</div><span class="amt">${money(p.a)}</span></div>`).join(''):'<p class="empty">Plus aucun prélèvement à date fixe ce mois-ci.</p>';
+  const next7=up.filter(p=>p.d-dnow<=7).reduce((t,p)=>t+eff(p),0);
+  const A=[];
+  if(isCur&&next7>0)A.push(['hot',`Gardez au moins <b>${money(next7)}</b> dans le compte pour les 7 prochains jours, pour éviter les paiements refusés (10 $ chacun).`]);
+  if(left<0)A.push(['hot',`Vous avez dépensé <b>${money(-left)}</b> de plus que vos revenus prévus ce mois-ci.`]);
+  S.postes.filter(p=>eff(p)>0&&(bp[p.n]||0)>eff(p)&&p.n!==SAVE).forEach(p=>A.push(['hot',`<b>${esc(p.n)}</b> dépasse son budget de ${money(bp[p.n]-eff(p))}.`]));
+  S.postes.filter(p=>p.v&&eff(p)>0&&(bp[p.n]||0)>=eff(p)*.8&&(bp[p.n]||0)<=eff(p)).forEach(p=>A.push(['warn',`<b>${esc(p.n)}</b> : ${Math.round(bp[p.n]/eff(p)*100)} % du budget utilisé. Il reste ${money(eff(p)-bp[p.n])}.`]));
+  const tot0=S.postes.reduce((t,p)=>t+eff(p),0),bw0=S.postes.filter(p=>p.bw).reduce((t,p)=>t+eff(p),0),avg0=(S.income-tot0)+(S.income-bw0)/12;
+  if(avg0<0)A.push(['warn',`En moyenne sur l'année, votre budget prévu dépasse vos revenus de ${money(-avg0)} par mois, même en comptant les mois à 3 paies.`]);
+  if(BK.freq>0&&Date.now()-(BK.lastExport||0)>Math.max(7,BK.freq)*864e5)A.push(['info',`Pensez à exporter une sauvegarde hors du téléphone : Paramètres (roue dentée en haut).`]);
+  if(isCur&&dnow>=15&&!bp[SAVE])A.push(['info',`Rien n'a encore été mis de côté ce mois-ci. Même 25 $ compte pour votre coussin.`]);
+  if(isCur)notify(A,S.postes.filter(p=>p.d).map(p=>({n:p.n,a:eff(p),d:p.d})));
+  $('alerts').innerHTML=A.map(([k,t])=>`<div class="alert ${k}">${t}</div>`).join('');
+
+  /* postes over or near budget */
+  const w=S.postes.filter(p=>eff(p)>0&&bp[p.n]).map(p=>({...p,a:eff(p),s:bp[p.n],r:bp[p.n]/eff(p)})).sort((a,b)=>b.r-a.r).slice(0,5);
+  $('watch').innerHTML=w.length?w.map(p=>`<div class="row"><div class="t">${esc(p.n)}<small>${money(p.s)} sur ${money(p.a)}</small><div class="mini"><i class="${p.r>1?'hot':''}" style="width:${Math.min(100,p.r*100)}%"></i></div></div></div>`).join(''):'<p class="empty">Ajoutez une dépense avec le bouton + pour commencer.</p>';
+
+  /* list */
+  const sorted=[...month].sort((a,b)=>b.date.localeCompare(a.date)||b.t-a.t);
+  $('list').innerHTML=sorted.length?sorted.map(e=>`<div class="row"><div class="t">${esc(e.p)}<small>${esc(new Date(e.date+'T12:00').toLocaleDateString('fr-CA',{day:'numeric',month:'short'}))}${e.note?' · '+esc(e.note):''}</small></div><span class="amt">${money(e.a)}</span><button class="del" data-del="${esc(e.id)}" aria-label="Supprimer">✕</button></div>`).join(''):'<p class="empty">Aucune dépense notée ce mois-ci.</p>';
+
+  /* budget */
+  const tot=S.postes.reduce((t,p)=>t+eff(p),0),bwTot=S.postes.filter(p=>p.bw).reduce((t,p)=>t+eff(p),0);
+  const r2=S.income-tot,r3=r2+(S.income-bwTot)/2,rA=r2+(r3-r2)*2/12;
+  $('postes').innerHTML=`<div class="row"><div class="t"><b>Revenus prévus</b><small>2 paies par mois · ${money(S.income/2)} par paie</small></div><input class="pin num" data-inc="1" inputmode="decimal" value="${S.income.toFixed(2)}" aria-label="Revenus prévus"></div>`+
+   S.postes.map((p,i)=>{const s=bp[p.n]||0,r=eff(p)?s/eff(p):0;return `<div class="row"><div class="t">${esc(p.n)}<small>${p.v&&S.cut?'après −'+Math.round(S.cut*100)+' % : '+money(eff(p))+' · ':''}${p.bw?'aux 2 semaines · '+money(eff(p)/2)+' × 2':p.d?'le '+p.d:esc(p.f||'mensuel')} · dépensé ${money(s)}</small><button class="fq" data-fq="${i}">${p.bw?'Aux 2 semaines':'Mensuel'}</button><div class="mini"><i class="${r>1?'hot':''}" style="width:${Math.min(100,r*100)}%"></i></div></div><input class="pin num" data-i="${i}" inputmode="decimal" value="${p.a.toFixed(2)}" aria-label="Budget ${esc(p.n)}"><button class="del" data-rm="${i}" aria-label="Retirer ${esc(p.n)}">✕</button></div>`}).join('')+
+   [['Reste — mois à 2 paies','10 mois par an',r2],['Reste — mois à 3 paies','2 fois par an : une paie et les prélèvements aux 2 semaines en plus',r3],["Reste — moyenne sur l'année",'26 paies et 26 prélèvements aux 2 semaines',rA]]
+     .map(([l,h,v])=>`<div class="row"><div class="t"><b>${l}</b><small>${h}</small></div><span class="amt" style="color:${v<0?'var(--coral)':'var(--ok)'}">${money(v)}</span></div>`).join('');
+
+  if(document.activeElement!==$('rate'))$('rate').value=S.rate||408;
+  if(document.activeElement!==$('cut'))$('cut').value=Math.round((S.cut||0)*100);
+  /* savings: all-time */
+  const saved=E.filter(e=>e.p===SAVE).reduce((t,e)=>t+e.a,0);
+  const g=S.goals.find(x=>saved<x)||S.goals[S.goals.length-1];
+  countTo($('saved'),saved);
+  $('sfill').style.width=Math.min(100,saved/g*100)+'%';
+  $('stage').textContent=saved>=S.goals[S.goals.length-1]?'Objectif atteint, bravo':'Encore '+money(g-saved);
+  $('sgoal').textContent='Objectif '+money(g);
+}
+
+/* ---------- add sheet ---------- */
+function openSheet(k){
+  kind=k;$('sh').textContent=k==='save'?'Mettre de côté':'Nouvelle dépense';
+  sel=k==='save'?SAVE:null;$('fAmt').value='';$('fNote').value='';$('fX').checked=false;$('fConv').textContent='';$('fErr').textContent='';$('fDate').value=today();
+  $('fChips').style.display=k==='save'?'none':'flex';
+  $('fChips').innerHTML=S.postes.filter(p=>p.n!==SAVE).map(p=>`<button class="chip" data-p="${esc(p.n)}">${esc(p.n)}</button>`).join('');
+  $('sheet').classList.add('on');setTimeout(()=>$('fAmt').focus(),50);
+}
+const close=()=>$('sheet').classList.remove('on');
+const parse=v=>parseFloat(String(v).replace(/\s|\$/g,'').replace(',','.'));
+const conv=()=>{const a=parse($('fAmt').value);$('fConv').textContent=$('fX').checked&&a>0?'≈ '+money(a/(S.rate||408))+' (1 $ = '+(S.rate||408)+' FCFA)':''};
+$('fAmt').addEventListener('input',conv);$('fX').addEventListener('change',conv);
+$('fChips').addEventListener('click',ev=>{const b=ev.target.closest('.chip');if(!b)return;sel=b.dataset.p;[...$('fChips').children].forEach(c=>c.classList.toggle('on',c===b))});
+$('fOk').addEventListener('click',async()=>{
+  let a=parse($('fAmt').value);
+  if($('fX').checked&&a>0)a=a/(S.rate||408);
+  if(!(a>0)){$('fErr').textContent='Entrez un montant.';return}
+  if(!sel){$('fErr').textContent='Choisissez un poste.';return}
+  const xof=$('fX').checked?parse($('fAmt').value):0;
+  const e={id:'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:$('fDate').value||today(),p:sel,a:Math.round(a*100)/100,note:($('fNote').value.trim()||(xof?Math.round(xof).toLocaleString('fr-CA')+' FCFA':'')).slice(0,80),t:Date.now()};
+  close();try{await putEntry(e)}catch{toast('Échec de l’enregistrement')}
+});
+$('fCancel').addEventListener('click',close);
+$('sheet').addEventListener('click',ev=>{if(ev.target.id==='sheet')close()});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape')close()});
+$('fab').addEventListener('click',()=>openSheet('exp'));
+$('addSave').addEventListener('click',()=>openSheet('save'));
+
+/* ---------- edits ---------- */
+function toast(m,undo){$('tmsg').textContent=m;$('tundo').style.display=undo?'':'none';$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),5000)}
+$('list').addEventListener('click',async ev=>{const b=ev.target.closest('[data-del]');if(!b)return;const e=E.find(x=>x.id===b.dataset.del);if(!e)return;lastDel=e;const r=b.closest('.row');if(r&&!still){r.classList.add('gone');await new Promise(z=>setTimeout(z,230))}await delEntry(e);toast('Dépense supprimée',true)});
+$('tundo').addEventListener('click',async()=>{if(lastDel){const e=lastDel;lastDel=null;$('toast').classList.remove('on');await putEntry(e)}});
+$('postes').addEventListener('change',ev=>{const t=ev.target,v=parse(t.value);if(!(v>=0)){render();return}
+  if(t.dataset.inc)S.income=v;else if(t.dataset.i!=null)S.postes[+t.dataset.i].a=v;putSettings()});
+$('postes').addEventListener('click',ev=>{const q=ev.target.closest('[data-fq]');if(q){const p=S.postes[+q.dataset.fq];if(p.bw)delete p.bw;else p.bw=1;putSettings();return}const b=ev.target.closest('[data-rm]');if(!b)return;const i=+b.dataset.rm;if(S.postes[i].n===SAVE){toast('Le poste épargne reste dans le budget');return}
+  S.postes.splice(i,1);putSettings()});
+$('cut').addEventListener('change',()=>{const v=parse($('cut').value);if(v>=0&&v<=90){S.cut=v/100;putSettings()}else render()});
+$('rate').addEventListener('change',()=>{const v=parse($('rate').value);if(v>50){S.rate=v;putSettings()}else render()});
+$('addPoste').addEventListener('click',()=>{const n=$('newName').value.trim().slice(0,40);if(!n||S.postes.some(p=>p.n===n))return;S.postes.splice(S.postes.length-1,0,{n,a:0});$('newName').value='';putSettings()});
+if(canNotify()){$('notifBox').style.display='';
+  const upd=()=>{if(Notification.permission==='granted'){$('notif').textContent='Notifications activées';$('notif').disabled=true}};upd();
+  $('notif').addEventListener('click',async()=>{try{
+    const r=await Notification.requestPermission();upd();
+    if(r!=='granted'){$('notifMsg').textContent='Autorisez les notifications dans les réglages du téléphone pour recevoir les rappels.';return}
+    const reg=await navigator.serviceWorker.ready;
+    if(SK&&'PushManager' in window){try{await pushSubscribe();$('notifMsg').textContent='Notifications activées : rappels 2 jours avant chaque prélèvement, même application fermée.';$('notifTest').style.display='';render();return}catch{$('notifMsg').textContent='Le serveur de notifications ne répond pas. Rappels seulement à l’ouverture.'}}
+    if(reg.periodicSync){try{await reg.periodicSync.register('budget-alerts',{minInterval:12*3600*1000})}catch{}}
+    else $('notifMsg').textContent='Sur ce téléphone, les rappels arrivent quand vous ouvrez l’application.';
+    render();
+  }catch{}})}
+$('notifTest').addEventListener('click',async()=>{try{const sub=await (await navigator.serviceWorker.ready).pushManager.getSubscription();await srv('/push/test',{endpoint:sub.endpoint});$('notifMsg').textContent='Notification de test envoyée.'}catch{$('notifMsg').textContent='Échec du test.'}});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(JSON.stringify({budget:S,depenses:E},null,1));$('copyMsg').textContent='Copié. Collez-le dans une note pour le garder.'}catch{$('copyMsg').textContent='Copie refusée par le navigateur.'}});
+
+/* ---------- navigation ---------- */
+function show(v){$('chatBar').style.display=v==='chat'&&ai?'flex':'none';document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));document.querySelectorAll('.tabs [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));scrollTo(0,0)}
+document.querySelectorAll('.tabs [data-v]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.v)));
+$('gear').addEventListener('click',()=>{show('settings');bkUI();srvCheck()});
+$('prev').addEventListener('click',()=>{view.setMonth(view.getMonth()-1);render()});
+$('next').addEventListener('click',()=>{view.setMonth(view.getMonth()+1);render()});
+/* ---------- own server (budget.klario.sn/api): chat relay, Web Push, backups ---------- */
+const selfHosted=!/claude/.test(location.hostname)&&location.protocol==='https:';
+let SK='';try{SK=localStorage.getItem('bud.srv')||''}catch{}
+async function srv(path,body,method){const r=await fetch('/api'+path,{method:method||(body?'POST':'GET'),headers:{'X-App-Key':SK,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}return r.headers.get('content-type')?.includes('json')?r.json():r.text()}
+async function serverAI(input,o={}){
+  const msgs=Array.isArray(input)?input.map(m=>({role:m.role,content:m.content})):[{role:'user',content:String(input)}];
+  const tools=(o.tools||[]).map(t=>({name:t.name,description:t.description,input_schema:t.inputSchema||{type:'object',properties:{}}}));
+  for(let turn=0;turn<5;turn++){
+    let r;try{r=await srv('/chat',{messages:msgs,tools})}catch(e){throw {code:e.status===429?'rate_limited':e.status===401?'not_granted':'error'}}
+    const blocks=r.content||[],txt=blocks.filter(b=>b.type==='text').map(b=>b.text).join('\n').trim();
+    if(r.stop_reason!=='tool_use'){o.onText&&o.onText({text:txt});return {text:txt}}
+    msgs.push({role:'assistant',content:blocks});const results=[];
+    for(const b of blocks.filter(b=>b.type==='tool_use')){const t=(o.tools||[]).find(x=>x.name===b.name);
+      try{results.push({type:'tool_result',tool_use_id:b.id,content:JSON.stringify(await t.execute(b.input))})}
+      catch(e){results.push({type:'tool_result',tool_use_id:b.id,content:String(e&&e.message||e),is_error:true})}}
+    msgs.push({role:'user',content:results})}
+  return {text:'Je n’ai pas pu terminer.'}}
+async function srvCheck(){if(!selfHosted)return;$('srvBox').style.display='';$('srvKey').value=SK;
+  if(!SK){$('srvMsg').textContent='Aucune clé : le chat et les notifications iPhone sont désactivés.';return false}
+  try{const r=await srv('/ping');$('srvMsg').textContent='Connecté. '+(r.chat?'Chat actif. ':'Chat non configuré sur le serveur. ')+(r.push?'Notifications prêtes.':'Notifications non configurées.');
+    $('bkSrv').style.display='';if(r.chat&&!ai){ai=serverAI;$('chatOff').style.display='none';$('sugg').style.display=''}return true}
+  catch(e){$('srvMsg').textContent=e.status===401?'Clé refusée par le serveur.':'Serveur injoignable.';return false}}
+const urlB64=b=>{const p='='.repeat((4-b.length%4)%4),r=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+let lastSched='';
+async function pushSchedule(sched){if(!selfHosted||!SK)return;const h=JSON.stringify(sched);if(h===lastSched)return;
+  try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(!sub)return;
+    await srv('/push/schedule',{endpoint:sub.endpoint,schedule:sched});lastSched=h}catch{}}
+async function pushSubscribe(){const reg=await navigator.serviceWorker.ready;const {key}=await srv('/push/key');if(!key)throw new Error('vapid');
+  const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64(key)});
+  const j=sub.toJSON(),sched=S.postes.filter(p=>p.d).map(p=>({n:p.n,a:eff(p),d:p.d}));
+  await srv('/push/subscribe',{endpoint:j.endpoint,keys:j.keys,schedule:sched});lastSched=JSON.stringify(sched)}
+
+/* ---------- automatic backups: snapshots in IndexedDB on this phone, plus file export ---------- */
+const BK={freq:7,keep:10,lastAuto:0,lastExport:0};
+try{Object.assign(BK,JSON.parse(localStorage.getItem('bud.bk'))||{})}catch{}
+const saveBK=()=>{try{localStorage.setItem('bud.bk',JSON.stringify(BK))}catch{}};
+function idb(){return new Promise((ok,ko)=>{try{const r=indexedDB.open('mon-budget',1);r.onupgradeneeded=()=>r.result.createObjectStore('backups',{keyPath:'at'});r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)}catch(e){ko(e)}})}
+async function bkTx(mode,fn){const db=await idb();return new Promise((ok,ko)=>{const t=db.transaction('backups',mode),st=t.objectStore('backups');const r=fn(st);t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>ko(t.error)})}
+const bkData=()=>({app:'mon-budget',version:1,at:Date.now(),budget:S,depenses:E});
+async function bkList(){try{return (await bkTx('readonly',st=>st.getAll())||[]).sort((a,b)=>b.at-a.at)}catch{return []}}
+async function snapshot0(reason){if(!S)return false;try{
+  await bkTx('readwrite',st=>st.put({...bkData(),reason}));
+  const all=await bkList();for(const old of all.slice(BK.keep))await bkTx('readwrite',st=>st.delete(old.at));
+  BK.lastAuto=Date.now();saveBK();
+  if(selfHosted&&SK&&reason!=='avant restauration')srv('/backup',bkData()).then(()=>{BK.lastServer=Date.now();saveBK()}).catch(()=>{});
+  return true}catch{return false}}
+async function autoBackup(){if(BK.freq>0&&S&&Date.now()-BK.lastAuto>=BK.freq*864e5-36e5)await snapshot0('auto')}
+const fdate=t=>new Date(t).toLocaleString('fr-CA',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+async function restore(d){
+  if(!d||!d.budget||!Array.isArray(d.depenses))throw new Error('format');
+  await snapshot0('avant restauration');
+  const nb=d.budget;migrate(nb);
+  if(mode==='db'){const keep=new Set(d.depenses.map(e=>e.id));
+    for(const e of E)if(!keep.has(e.id))await col.doc(e.id).delete();
+    for(const e of d.depenses)await col.doc(e.id).set(e);
+    S=nb;await col.doc('settings').set({...S,kind:'settings'})}
+  else{S=nb;E=d.depenses;saveLocal()}
+  render()}
+let armed=null;
+async function bkUI(){
+  $('bkFreq').value=String(BK.freq);$('bkKeep').value=String(BK.keep);
+  const nf=BK.freq?`Prochaine copie automatique : ${BK.lastAuto?fdate(BK.lastAuto+BK.freq*864e5):'à la prochaine ouverture'}.`:'Les copies automatiques sont désactivées.';
+  $('bkInfo').textContent=nf+(BK.lastServer?` Dernière copie sur le serveur : ${fdate(BK.lastServer)}.`:'')+(BK.lastExport?` Dernier fichier exporté : ${fdate(BK.lastExport)}.`:' Aucun fichier exporté pour l’instant.');
+  const all=await bkList();
+  $('bkList').innerHTML=all.length?all.map(b=>`<div class="row"><div class="t">${esc(fdate(b.at))}<small>${esc(b.reason==='auto'?'automatique':b.reason||'manuelle')} · ${b.depenses.length} dépense(s)</small></div><button class="btn ghost" style="min-height:40px;padding:8px 12px" data-rs="${b.at}">${armed===b.at?'Confirmer':'Restaurer'}</button></div>`).join(''):'<p class="empty">Aucune copie pour l’instant.</p>'}
+$('srvSave').addEventListener('click',async()=>{SK=$('srvKey').value.trim();try{localStorage.setItem('bud.srv',SK)}catch{}$('srvMsg').textContent='Vérification…';await srvCheck()});
+$('bkSrv').addEventListener('click',async()=>{
+  if($('bkSrv').dataset.armed!=='1'){$('bkSrv').dataset.armed='1';$('bkSrv').textContent='Confirmer la restauration';setTimeout(()=>{$('bkSrv').dataset.armed='';$('bkSrv').textContent='Restaurer la dernière copie du serveur'},5000);return}
+  $('bkSrv').dataset.armed='';$('bkSrv').textContent='Restaurer la dernière copie du serveur';
+  try{const list=await srv('/backup');if(!list.length){$('bkMsg').textContent='Aucune copie sur le serveur.';return}
+    await restore(await srv('/backup/'+encodeURIComponent(list[0])));$('bkMsg').textContent='Copie du serveur restaurée.';bkUI()}catch{$('bkMsg').textContent='Restauration depuis le serveur impossible.'}});
+$('bkFreq').addEventListener('change',()=>{BK.freq=+$('bkFreq').value;saveBK();autoBackup().then(bkUI)});
+$('bkKeep').addEventListener('change',()=>{BK.keep=+$('bkKeep').value;saveBK();bkUI()});
+$('bkNow').addEventListener('click',async()=>{$('bkMsg').textContent=await snapshot0('manuelle')?'Copie enregistrée sur ce téléphone.':'Impossible d’enregistrer la copie ici.';bkUI()});
+$('bkExport').addEventListener('click',async()=>{
+  const txt=JSON.stringify(bkData(),null,1),name=`mon-budget-${today()}.json`;
+  try{const f=new File([txt],name,{type:'application/json'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Sauvegarde Mon budget'});BK.lastExport=Date.now();saveBK();$('bkMsg').textContent='Fichier exporté.';bkUI();return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{const dl=window.claude&&claude.use?await claude.use('downloads'):null;
+    if(dl){await dl.save({filename:name,data:new Blob([txt],{type:'application/json'})});BK.lastExport=Date.now();saveBK();$('bkMsg').textContent='Fichier enregistré : '+name;bkUI();return}}catch(e){if(e&&/declin|cancel|abort/i.test(String(e.code||e.message||'')))return}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();a.remove();
+    if(/claude/.test(location.hostname))throw 0;BK.lastExport=Date.now();saveBK();$('bkMsg').textContent='Fichier téléchargé : '+name;bkUI();return}catch{}
+  try{await navigator.clipboard.writeText(txt);BK.lastExport=Date.now();saveBK();$('bkMsg').textContent='Ici, le fichier ne peut pas être téléchargé : la sauvegarde a été copiée. Collez-la dans une note.';bkUI()}catch{$('bkMsg').textContent='Export refusé par le navigateur.'}});
+$('bkFile').addEventListener('change',async ev=>{const f=ev.target.files[0];ev.target.value='';if(!f)return;
+  try{await restore(JSON.parse(await f.text()));$('bkMsg').textContent='Données restaurées. Une copie de l’état précédent a été gardée.';bkUI()}catch{$('bkMsg').textContent='Ce fichier n’est pas une sauvegarde de Mon budget.'}});
+$('bkList').addEventListener('click',async ev=>{const b=ev.target.closest('[data-rs]');if(!b)return;const at=+b.dataset.rs;
+  if(armed!==at){armed=at;bkUI();setTimeout(()=>{if(armed===at){armed=null;bkUI()}},5000);return}
+  armed=null;const all=await bkList();const d=all.find(x=>x.at===at);
+  try{await restore(d);$('bkMsg').textContent='Copie restaurée. L’état précédent a été gardé en copie.';}catch{$('bkMsg').textContent='Restauration impossible.'}bkUI()});
+setInterval(autoBackup,36e5);document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoBackup()});
+
+/* ---------- chat with Claude about the budget (Claude version only) ---------- */
+let ai=null,chat=[],busy=false,ctl=null;
+function snapshot(){
+  const bp=byPoste(),tot=S.postes.reduce((t,p)=>t+eff(p),0),bwT=S.postes.filter(p=>p.bw).reduce((t,p)=>t+eff(p),0);
+  const r2=S.income-tot,r3=r2+(S.income-bwT)/2;
+  return {aujourdhui:today(),mois:mkey(),revenus_mois_2_paies:S.income,paie:S.income/2,reduction_postes_variables:S.cut,taux_FCFA_par_dollar:S.rate,
+    reste_mois_2_paies:+r2.toFixed(2),reste_mois_3_paies:+r3.toFixed(2),reste_moyen_annee:+(r2+(r3-r2)*2/12).toFixed(2),
+    postes:S.postes.map(p=>({poste:p.n,prevu_par_mois:eff(p),frequence:p.bw?'aux 2 semaines':'mensuel',jour:p.d||null,depense_ce_mois:+(bp[p.n]||0).toFixed(2)})),
+    depenses_du_mois:inMonth().slice(-60).map(e=>({date:e.date,poste:e.p,montant:e.a,note:e.note||''})),
+    epargne_totale:E.filter(e=>e.p===SAVE).reduce((t,e)=>t+e.a,0)}}
+const SYS=`Tu es le conseiller budgétaire intégré à l'application « Mon budget » d'un utilisateur au Québec. Montants en dollars canadiens, format québécois (1 358,00 $).
+Réponds en français, simplement et brièvement (écran de téléphone : 2 à 6 phrases ou une courte liste). Appuie-toi uniquement sur les données jointes et fais les calculs exacts.
+Un mois normal compte 2 paies ; 2 mois par an en comptent 3, et les postes « aux 2 semaines » passent alors 3 fois.
+Sois honnête quand le budget ne tient pas, propose des pistes concrètes. Pour les décisions de dettes, rappelle en une phrase que tu n'es pas conseiller financier et que l'ACEF peut aider gratuitement.
+Quand l'utilisateur te demande d'enregistrer une dépense ou une épargne, utilise l'outil ajouter_depense avec un poste existant, puis confirme ce qui a été noté.`;
+const addMsg=(k,t)=>{const d=document.createElement('div');d.className='msg '+k;d.textContent=t;$('chatLog').appendChild(d);d.scrollIntoView({block:'end',behavior:'smooth'});return d};
+async function ask(q){
+  if(busy||!ai||!q.trim())return;busy=true;$('sugg').style.display='none';
+  addMsg('u',q);chat.push({role:'user',content:q});
+  const out=addMsg('a wait','…');ctl=new AbortController();
+  const first=chat.length===1;
+  const msgs=chat.map((m,i)=>i===chat.length-1?{role:'user',content:`Données du budget (JSON) :\n${JSON.stringify(snapshot())}\n\nQuestion : ${m.content}`}:m);
+  try{
+    const r=await ai([{role:'user',content:SYS+'\n\nCompris ?'},{role:'assistant',content:'Compris.'},...msgs],{cache:false,signal:ctl.signal,
+      onText:({text})=>{out.classList.remove('wait');out.textContent=text},
+      tools:[{name:'ajouter_depense',description:"Enregistre une dépense ou une épargne dans l'application.",
+        inputSchema:{type:'object',properties:{poste:{type:'string',description:'Nom exact d’un poste existant'},montant:{type:'number',description:'Montant en dollars canadiens'},date:{type:'string',description:'AAAA-MM-JJ, aujourd’hui par défaut'},note:{type:'string'}},required:['poste','montant']},
+        execute:async({poste,montant,date,note})=>{const p=S.postes.find(x=>x.n.toLowerCase()===String(poste).toLowerCase());
+          if(!p)throw new Error('Poste inconnu. Postes : '+S.postes.map(x=>x.n).join(', '));
+          if(!(montant>0))throw new Error('Montant invalide');
+          const e={id:'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:/^\d{4}-\d{2}-\d{2}$/.test(date||'')?date:today(),p:p.n,a:Math.round(montant*100)/100,note:String(note||'').slice(0,80),t:Date.now()};
+          await putEntry(e);return {ok:true,poste:p.n,montant:e.a,date:e.date}}}]});
+    out.classList.remove('wait');out.textContent=r.text||out.textContent;chat.push({role:'assistant',content:out.textContent});
+  }catch(err){out.classList.remove('wait');chat.pop();
+    out.textContent=err&&err.code==='rate_limited'?'Trop de questions d’un coup. Réessayez dans un instant.':err&&err.code==='not_granted'?'Le chat n’a pas été autorisé.':'Je n’ai pas pu répondre. Réessayez.';out.className='msg sys'}
+  busy=false;ctl=null}
+$('chatBar').addEventListener('submit',ev=>{ev.preventDefault();const q=$('chatIn').value;$('chatIn').value='';ask(q)});
+$('sugg').addEventListener('click',ev=>{const b=ev.target.closest('.chip');if(b)ask(b.textContent)});
+(async()=>{try{if(window.claude&&claude.use)ai=await claude.use('sample')}catch{}
+  if(!ai&&selfHosted&&SK)await srvCheck();
+  if(!ai){$('chatOff').style.display='';$('sugg').style.display='none'}
+  else if(document.querySelector('#v-chat.on'))$('chatBar').style.display='flex'})();
+
+/* ---------- lock: Face ID (WebAuthn) with a PIN fallback; a privacy screen on this device ---------- */
+const LKEY='bud.lock';
+let lk=null;try{lk=JSON.parse(localStorage.getItem(LKEY))}catch{}
+const saveLk=()=>{try{lk?localStorage.setItem(LKEY,JSON.stringify(lk)):localStorage.removeItem(LKEY)}catch{}};
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a)));
+const unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+async function hashPin(pin,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unb64(salt),iterations:150000},k,256))}
+async function faceAvail(){try{return !!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch{return false}}
+async function faceCheck(){if(!lk||!lk.cred)return false;try{
+  const c=await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:unb64(lk.cred),transports:['internal']}],userVerification:'required',timeout:60000}});
+  return !!c}catch{return false}}
+let buf='',opts=null,resolver=null,fails=0,until=0,forgotStep=0;
+function dots(err){const n=opts&&opts.len||6;$('lkD').innerHTML=Array.from({length:n},(_,i)=>`<i class="${i<buf.length?'f':''}"></i>`).join('');
+  if(err){$('lkD').classList.remove('shake');void $('lkD').offsetWidth;$('lkD').classList.add('shake')}}
+function openPad(o){opts=o;buf='';forgotStep=0;$('lkT').textContent=o.title;$('lkS').textContent=o.sub;$('lkE').textContent='';
+  $('lkCancel').style.display=o.cancel?'':'none';$('lkForgot').style.display=o.forgot?'':'none';$('lkForgot').textContent='Code oublié ?';
+  $('lkFace').style.visibility=o.face?'visible':'hidden';$('lkOk').style.display=o.len?'none':'';
+  dots();document.documentElement.classList.add('locked');return new Promise(r=>resolver=r)}
+function closePad(v){document.documentElement.classList.remove('locked');const r=resolver;resolver=null;opts=null;if(r)r(v)}
+async function submitPin(){if(!opts)return;const v=buf;
+  if(v.length<4){$('lkE').textContent='Le code a 4 à 6 chiffres.';dots(true);return}
+  buf='';dots();const r=await opts.onPin(v);if(r===true)closePad(v);else{$('lkE').textContent=r;dots(true)}}
+function key(k){if(!opts)return;$('lkE').textContent='';
+  if(k==='del')buf=buf.slice(0,-1);else if(buf.length<6)buf+=k;
+  dots();if(opts.len&&buf.length===opts.len)submitPin()}
+$('lkP').addEventListener('click',ev=>{const b=ev.target.closest('[data-k]');if(b)key(b.dataset.k)});
+$('lkOk').addEventListener('click',submitPin);
+$('lkCancel').addEventListener('click',()=>closePad(null));
+$('lkFace').addEventListener('click',async()=>{if(opts&&opts.onFace)await opts.onFace()});
+document.addEventListener('keydown',ev=>{if(!opts)return;if(/^[0-9]$/.test(ev.key))key(ev.key);else if(ev.key==='Backspace')key('del');else if(ev.key==='Enter')submitPin()});
+$('lkForgot').addEventListener('click',()=>{
+  if(!forgotStep){forgotStep=1;$('lkE').textContent="Sans le code ni Face ID, il faut effacer le verrou et les données de cet appareil.";$('lkForgot').textContent='Effacer et recommencer';return}
+  try{['bud.lock','bud.s','bud.e'].forEach(k=>localStorage.removeItem(k))}catch{}location.reload()});
+const checkPin=async v=>{if(Date.now()<until)return `Trop d'essais. Réessayez dans ${Math.ceil((until-Date.now())/1000)} s.`;
+  if(await hashPin(v,lk.salt)===lk.hash){fails=0;return true}
+  if(++fails>=5){fails=0;until=Date.now()+30000;return 'Trop d’essais. Attendez 30 secondes.'}return 'Code incorrect.'};
+async function unlock(){if(!lk||resolver)return;
+  const p=openPad({title:'Mon budget',sub:lk.cred?'Face ID ou votre code':'Entrez votre code',len:lk.len,face:!!lk.cred,forgot:true,onPin:checkPin,
+    onFace:async()=>{if(await faceCheck())closePad('face');else $('lkE').textContent="Face ID n'a pas fonctionné. Entrez votre code."}});
+  if(lk.cred&&await faceCheck())closePad('face');
+  return p}
+async function setLock(){
+  if(lk&&await openPad({title:'Code actuel',sub:'Entrez votre code actuel',len:lk.len,cancel:true,onPin:checkPin})===null)return;
+  let first='';
+  if(await openPad({title:'Nouveau code',sub:'Choisissez 4 à 6 chiffres',cancel:true,onPin:async v=>{first=v;return true}})===null)return;
+  if(await openPad({title:'Confirmez le code',sub:'Entrez-le une deuxième fois',len:first.length,cancel:true,onPin:async v=>v===first||'Les deux codes sont différents. Recommencez.'})===null)return;
+  const salt=b64(rnd(16));lk={salt,hash:await hashPin(first,salt),len:first.length,cred:lk&&lk.cred||null};saveLk();secUI();
+  toast(lk.cred?'Code changé':'Verrou activé. Ajoutez Face ID si vous voulez.')}
+async function setFace(){try{
+  const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Mon budget'},user:{id:rnd(16),name:'mon-budget',displayName:'Mon budget'},
+    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});
+  lk.cred=b64(c.rawId);saveLk();secUI();toast('Face ID activé')}catch{toast("Face ID n'a pas pu être activé")}}
+async function offLock(){if(await openPad({title:'Désactiver le verrou',sub:'Entrez votre code',len:lk.len,cancel:true,onPin:checkPin})===null)return;lk=null;saveLk();secUI();toast('Verrou désactivé')}
+async function secUI(){const on=!!lk;$('lockSet').textContent=on?'Changer le code':'Activer le verrou';$('lockOff').style.display=on?'':'none';
+  const fa=on&&!lk.cred&&await faceAvail();$('faceSet').style.display=fa?'':'none';
+  $('secMsg').textContent=!on?"Protégez l'application par un code PIN, puis ajoutez Face ID.":lk.cred?'Verrou actif : Face ID, avec votre code en secours. Il se referme après 1 minute en arrière-plan.':'Verrou actif avec votre code. Il se referme après 1 minute en arrière-plan.'}
+$('lockSet').addEventListener('click',setLock);$('faceSet').addEventListener('click',setFace);$('lockOff').addEventListener('click',offLock);
+let hiddenAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(lk&&Date.now()-hiddenAt>60000)unlock()});
+secUI();if(lk)unlock();else document.documentElement.classList.remove('locked');
+init();
+try{if('serviceWorker' in navigator&&!/claude/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch{}
+}
+</script>
+</body>
+</html>

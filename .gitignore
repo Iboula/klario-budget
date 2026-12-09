@@ -1,0 +1,6 @@
+server/bin/
+server/obj/
+server/out/
+*.env
+!server/deploy/budget-api.env.exemple
+.DS_Store
