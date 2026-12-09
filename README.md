@@ -1,5 +1,7 @@
 # Klario Budget
 
+[![Vérifications](https://github.com/Iboula/klario-budget/actions/workflows/ci.yml/badge.svg)](https://github.com/Iboula/klario-budget/actions/workflows/ci.yml)
+
 Application mobile de budget personnel (PWA) et son API ASP.NET Core.
 
 ```

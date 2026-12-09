@@ -1,0 +1,59 @@
+name: Vérifications
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api:
+    name: API ASP.NET Core
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      - name: Publication Linux (comme sur le VPS)
+        run: dotnet publish -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o ../out
+      - name: Démarrage, /api/health et clé exigée
+        run: |
+          mkdir -p /tmp/budget-data
+          App__Key=ci-cle-de-test-suffisamment-longue App__DataDir=/tmp/budget-data ../out/BudgetServer &
+          PID=$!
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:5080/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:5080/api/health || { echo "L'API n'a pas démarré"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5080/api/ping)
+          test "$code" = "401" || { echo "Sans clé : attendu 401, reçu $code"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-App-Key: ci-cle-de-test-suffisamment-longue' http://127.0.0.1:5080/api/ping)
+          test "$code" = "200" || { echo "Avec clé : attendu 200, reçu $code"; exit 1; }
+          kill $PID
+      - name: Génération des clés VAPID
+        run: ../out/BudgetServer vapid | grep -q '^Vapid__PublicKey='
+
+  app:
+    name: Application et scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: JavaScript de la page
+        run: node -e "const h=require('fs').readFileSync('app/index.html','utf8');for(const s of h.match(/<script>[\s\S]*?<\/script>/g)||[])new Function(s.slice(8,-9));console.log('page OK')"
+      - name: Service worker
+        run: node --check app/sw.js
+      - name: Manifeste
+        run: node -e "JSON.parse(require('fs').readFileSync('app/manifest.json','utf8'));console.log('manifeste OK')"
+      - name: Scripts shell
+        run: for f in deploy/*.sh server/deploy/*.sh; do bash -n "$f" && echo "$f OK"; done
+      - name: Configuration Nginx
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nginx
+          sudo cp deploy/budget.klario.sn.conf /etc/nginx/sites-enabled/
+          sudo nginx -t
