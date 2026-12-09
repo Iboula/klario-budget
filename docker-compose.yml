@@ -1,0 +1,32 @@
+# Klario Budget sur le VPS : /opt/klario-budget
+# Branché sur le réseau Docker de la pile Klario, pour que klario-nginx-1 joigne ces deux services.
+name: klario-budget
+
+services:
+  budget-web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    restart: unless-stopped
+    networks: [klario]
+
+  budget-api:
+    build: ./server
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      Urls: http://0.0.0.0:8080
+      App__DataDir: /data
+    volumes:
+      - budget-data:/data
+    networks: [klario]
+
+volumes:
+  budget-data:
+
+networks:
+  klario:
+    external: true
+    name: ${KLARIO_NETWORK:-klario_default}

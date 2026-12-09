@@ -51,9 +51,31 @@ jobs:
       - name: Manifeste
         run: node -e "JSON.parse(require('fs').readFileSync('app/manifest.json','utf8'));console.log('manifeste OK')"
       - name: Scripts shell
-        run: for f in deploy/*.sh server/deploy/*.sh; do bash -n "$f" && echo "$f OK"; done
-      - name: Configuration Nginx
+        run: for f in deploy/*.sh; do bash -n "$f" && echo "$f OK"; done
+
+  docker:
+    name: Images Docker et conf nginx
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose valide
+        run: KLARIO_NETWORK=klario_default docker compose config -q
+      - name: Construction des images
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq nginx
-          sudo cp deploy/budget.klario.sn.conf /etc/nginx/sites-enabled/
-          sudo nginx -t
+          docker network create klario_default
+          KLARIO_NETWORK=klario_default docker compose build
+      - name: Les deux conteneurs démarrent et répondent
+        run: |
+          printf 'App__Key=ci-cle-de-test-suffisamment-longue\n' > .env
+          KLARIO_NETWORK=klario_default docker compose up -d
+          for i in $(seq 1 30); do docker run --rm --network klario_default curlimages/curl -fsS http://budget-api:8080/api/health && break; sleep 2; done
+          docker run --rm --network klario_default curlimages/curl -fsS http://budget-api:8080/api/health
+          docker run --rm --network klario_default curlimages/curl -fsS -o /dev/null http://budget-web/ && echo "web OK"
+          docker run --rm --network klario_default curlimages/curl -fsS http://budget-web/sw.js | grep -q VERSION && echo "sw OK"
+      - name: nginx -t sur deploy/budget.conf (comme dans klario-nginx)
+        run: |
+          mkdir -p le/live/budget.klario.sn
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=budget.klario.sn \
+            -keyout le/live/budget.klario.sn/privkey.pem -out le/live/budget.klario.sn/fullchain.pem
+          docker run --rm --network klario_default -v "$PWD/le:/etc/letsencrypt:ro" \
+            -v "$PWD/deploy/budget.conf:/etc/nginx/conf.d/budget.conf:ro" nginx:1.27-alpine nginx -t
