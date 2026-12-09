@@ -6,7 +6,8 @@ Application mobile de budget personnel (PWA) et son API ASP.NET Core, déployée
 à côté de la pile Klario du VPS (`/opt/klario`), derrière son nginx (`klario-nginx-1`).
 
 ```
-app/                 l'application (HTML/JS, service worker, manifeste, icônes)
+app/                 l'application : index.html, js/app.js, css/app.css, service worker
+app/vendor/          Ionic 8.8.21, ionicons 8.1.0 (icônes utilisées), Chart.js 4.6.1 — copiés, aucun CDN
 server/              l'API : relais du chat Claude, notifications Web Push, sauvegardes
 docker/              image du site statique
 docker-compose.yml   budget-web + budget-api, branchés sur le réseau Docker de Klario
@@ -52,3 +53,10 @@ puis contrôle de https://budget.klario.sn et `/api/health`. Le `.env` du serveu
 - Journaux : `cd /opt/klario-budget && docker compose logs -f budget-api`.
 - Les données de l'appli restent sur le téléphone ; sauvegardes automatiques dans Paramètres.
 - L'API Claude est facturée à l'usage (modèle par défaut : `claude-haiku-5-5`).
+
+## Interface
+
+Ionic en mode iOS (onglets, grands titres, listes à glisser, feuilles modales, interrupteurs, curseur)
+et Chart.js (répartition des dépenses, anneau d'épargne). Les bibliothèques sont copiées dans
+`app/vendor/` : l'appli marche hors ligne et ne dépend d'aucun site extérieur. C'est la même base
+que Capacitor utilisera pour l'App Store.
